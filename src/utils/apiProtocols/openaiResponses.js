@@ -14,6 +14,9 @@ function messageContentToResponses(content) {
         if (part.type === 'image_url') {
             return { type: 'input_image', image_url: part.image_url.url, detail: part.image_url.detail }
         }
+        if (part.type === 'audio_url') {
+            return { type: 'input_audio', audio_url: part.audio_url.url }
+        }
         return part
     })
 }

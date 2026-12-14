@@ -11,6 +11,7 @@ const SUPPORTED_BLOB_CHUNK_TYPES = {
     'audio/wav': 'audio',
     'audio/mp3': 'audio',
     'audio/mpeg': 'audio',
+    'audio/webm': 'audio',
     'video/mp4': 'video',
     'video/webm': 'video',
     'video/quicktime': 'video',
@@ -131,9 +132,10 @@ async function runBrowserJs(code = '', buildBrowserAgent) {
         ...console,
         log(...args) {
             const row = args.map(arg => {
-                const chunkType = arg instanceof Blob ? SUPPORTED_BLOB_CHUNK_TYPES[arg.type] : null
+                const mimeType = arg instanceof Blob ? arg.type.split(';')[0] : null
+                const chunkType = SUPPORTED_BLOB_CHUNK_TYPES[mimeType]
                 if (chunkType) {
-                    const chunk = { type: chunkType, mimeType: arg.type, data: '' }
+                    const chunk = { type: chunkType, mimeType, data: '' }
                     pendingBlobs.push(blobToBase64(arg).then(b64 => { chunk.data = b64 }))
                     return chunk
                 }
