@@ -506,6 +506,7 @@ function parseStructuredTokens(tokens = []) {
     var finishReason
     var sidecar
     var text = ''
+    var hasContentChannel = false
     var reasoning = ''
     var toolCalls = []
     var continuationTarget
@@ -521,6 +522,7 @@ function parseStructuredTokens(tokens = []) {
             sidecar = mergeTwoDeltas(sidecar || {}, delta.sidecar)
         }
         if (typeof delta.content === 'string') {
+            hasContentChannel = true
             if (delta.content && continuationTarget === 'reasoning' &&
                 text.startsWith(THINK_BEGIN) && !text.includes(THINK_END) && !hasProtocolMarker(delta.content)) {
                 text += THINK_END + RESPONSE_BEGIN
@@ -530,6 +532,9 @@ function parseStructuredTokens(tokens = []) {
                 finishReason = undefined
             }
             text += delta.content
+        } else if (!text && delta.reasoning) {
+            // An empty content delta before reasoning is a stream placeholder.
+            hasContentChannel = false
         }
         if (delta.tool_calls?.length) {
             if (finishReason === REASONING_END) {
@@ -563,7 +568,11 @@ function parseStructuredTokens(tokens = []) {
     const parsed = hasProtocolMarker(text) ? parseKimiK3ResponseText(text) : {}
     const message = hasProtocolMarker(text)
         ? parsed
-        : { role: role || 'assistant', ...(reasoning ? { reasoning } : {}), ...(text ? { content: text } : {}) }
+        : {
+            role: role || 'assistant',
+            ...(reasoning ? { reasoning } : {}),
+            ...(hasContentChannel ? { content: text } : {}),
+        }
     if (reasoning && hasProtocolMarker(text)) {
         message.reasoning = message.reasoning ? `${message.reasoning}${reasoning}` : reasoning
     }
@@ -583,9 +592,6 @@ function parseStructuredTokens(tokens = []) {
     }
     if (message.finish_reason === 'stop' && message.tool_calls?.length) {
         message.finish_reason = 'tool_calls'
-    }
-    if (role && !message.content && !message.reasoning && !message.tool_calls?.length) {
-        message.content = ''
     }
     return message
 }
@@ -796,6 +802,17 @@ export function testKimiK3ResponseTemplate() {
     parsed.finish_reason = 'tool_calls'
     assertEqual(template.apply(parsed).templatedPrompt, expected, 'complete response round-trip')
 
+    const prefillCases = [
+        [[{ role: 'assistant' }], THINK_BEGIN],
+        [[{ role: 'assistant', content: '' }], THINK_END + RESPONSE_BEGIN],
+        [[{ role: 'assistant', content: '' }, { reasoning: 'old' }], `${THINK_BEGIN}old`],
+        [[{ role: 'assistant', reasoning: 'old', content: '' }], `${THINK_BEGIN}old${THINK_END}${RESPONSE_BEGIN}`],
+    ]
+    for (const [deltas, expectedPrompt] of prefillCases) {
+        const prefill = template.parse({ tokens: deltas.map(delta => ({ delta })) })
+        assertEqual(template.apply(prefill).templatedPrompt, expectedPrompt, `structured prefill ${JSON.stringify(deltas)}`)
+    }
+
     const resumed = template.parse({
         tokens: [
             { delta: { content: `${THINK_BEGIN}old${THINK_END}${RESPONSE_BEGIN}answer` } },
@@ -841,5 +858,5 @@ export function testKimiK3ResponseTemplate() {
     assertEqual(KimiK3ResponseTemplate.match({
         responseTemplateConfig: { name_or_path: 'moonshotai/Kimi-K2' },
     }), false, 'K2 mismatch')
-    return partialMessageTestCount + 11
+    return partialMessageTestCount + prefillCases.length + 11
 }

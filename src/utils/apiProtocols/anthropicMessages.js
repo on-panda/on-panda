@@ -343,13 +343,12 @@ async function* anthropicMessagesStreamToChatCompletionsStream(stream, { request
             const finish_reason = mapFinishReason(event.delta.stop_reason)
             // Fingerprint the message exactly as onPanda parses it (some templates read finish_reason), to detect later edits.
             const message = buildResponseTemplate({ apiConfig }).parse({
-                tokens: [...choices, { delta: { content: '' }, finish_reason }],
+                tokens: [...choices, { delta: {}, finish_reason }],
                 messages: requestBody.messages,
                 tools: requestBody.tools,
             })
             yield createChunk({
                 delta: {
-                    content: '',
                     sidecar: {
                         anthropic_messages: {
                             content: blocks,

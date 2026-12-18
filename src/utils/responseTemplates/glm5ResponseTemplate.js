@@ -1,7 +1,7 @@
 import { tokenToDisplayString } from '../chatUtils.js'
 import { deepCopy } from '../commonUtils.js'
 import { parsePartialJsonObject } from '../partialJsonUtils.js'
-import { normalizeMessageToolCalls } from './responseTemplateUtils.js'
+import { normalizeMessageToolCalls, parameterValueToJsonText } from './responseTemplateUtils.js'
 import { testPartialResponseTemplateRoundTrips } from './responseTemplateTestUtils.js'
 
 const xmlMarker = (name, closing = false) => ['<', closing ? '/' : '', name, '>'].join('')
@@ -36,55 +36,6 @@ function stringifyJsonForTemplate(value) {
 
 function argumentValueToText(value) {
     return typeof value === 'string' ? value : stringifyJsonForTemplate(value)
-}
-
-function parameterValueToJsonText({ value, schema } = {}) {
-    const stringValue = JSON.stringify(value)
-    if (!schema) {
-        return stringValue
-    }
-    const schemaTypes = Array.isArray(schema.type) ? schema.type : [schema.type]
-    if (schemaTypes.length !== 1 || typeof schemaTypes[0] !== 'string') {
-        return stringValue
-    }
-    const schemaType = schemaTypes[0]
-    if (schemaType === 'string') {
-        return stringValue
-    }
-    if (schemaType === 'boolean') {
-        if (value === 'true' || value === 'True') {
-            return 'true'
-        }
-        if (value === 'false' || value === 'False') {
-            return 'false'
-        }
-        return stringValue
-    }
-    if (schemaType === 'null') {
-        return value === 'null' || value === 'None' ? 'null' : stringValue
-    }
-
-    var parsedValue
-    try {
-        parsedValue = JSON.parse(value)
-    } catch {
-        return stringValue
-    }
-    if (schemaType === 'number') {
-        return typeof parsedValue === 'number' && Number.isFinite(parsedValue) ? value : stringValue
-    }
-    if (schemaType === 'integer') {
-        return typeof parsedValue === 'number' && Number.isInteger(parsedValue) ? value : stringValue
-    }
-    if (schemaType === 'array') {
-        return Array.isArray(parsedValue) ? value : stringValue
-    }
-    if (schemaType === 'object') {
-        return parsedValue && typeof parsedValue === 'object' && !Array.isArray(parsedValue)
-            ? value
-            : stringValue
-    }
-    return stringValue
 }
 
 function buildArgumentsPrefix({ parameters, functionClosed, parametersSchema } = {}) {

@@ -467,7 +467,7 @@ async function* geminiGenerateContentStreamToChatCompletionsStream(stream, { mod
             yield createChunk({
                 messageId,
                 model: event.modelVersion || model,
-                delta: { content: '' },
+                delta: {},
                 finish_reason: mapFinishReason(candidate.finishReason, hasToolCalls),
                 usage: event.usageMetadata,
             })
@@ -475,7 +475,7 @@ async function* geminiGenerateContentStreamToChatCompletionsStream(stream, { mod
             yield createChunk({
                 messageId,
                 model: event.modelVersion || model,
-                delta: { content: '' },
+                delta: {},
                 usage: event.usageMetadata,
             })
         }

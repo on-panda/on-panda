@@ -269,15 +269,6 @@ function parseStructuredTokens(tokens = []) {
         }
         return delta
     }, {})
-    if (message.reasoning) {
-        message.reasoning = message.reasoning.replace(/\n+$/, '')
-        if (message.content) {
-            message.content = message.content.replace(/^\n+/, '')
-        }
-    }
-    if (message.tool_calls?.length && message.content) {
-        message.content = message.content.replace(/\n+$/, '')
-    }
     if (role) {
         message.role = role
     } else if (tokens.length) {
@@ -470,7 +461,7 @@ export function testKimiK2ResponseTemplate() {
     assertEqual(openIdMessage.tool_calls[0].function.arguments, undefined, 'open tool call id arguments')
     assertEqual(template.apply(openIdMessage).templatedPrompt, openIdText, 're-apply open tool call id')
 
-    const completeText = `${THINK_BEGIN}thinking${THINK_END}Some content${toolCallPrefix}` +
+    const completeText = `${THINK_BEGIN}thinking\n${THINK_END}\nSome content\n${toolCallPrefix}` +
         `{"path": "/tmp/a.txt", "limit": 10}${TOOL_CALL_END}${TOOL_CALLS_SECTION_END}`
     const completeMessage = template.parse({
         tokens: [{ delta: { content: completeText }, finish_reason: 'tool_calls' }],
@@ -481,6 +472,9 @@ export function testKimiK2ResponseTemplate() {
         'complete arguments',
     )
     assertEqual(template.apply(completeMessage).templatedPrompt, completeText, 're-apply complete response')
+    const { finish_reason, tool_calls, ...delta } = completeMessage
+    const structuredMessage = template.parse({ tokens: [{ delta }, { delta: { tool_calls }, finish_reason }] })
+    assertEqual(template.apply(structuredMessage).templatedPrompt, completeText, 'structured channel newlines')
 
     const resumedAfterReasoningEnd = template.parse({
         tokens: [
@@ -497,5 +491,5 @@ export function testKimiK2ResponseTemplate() {
         `${THINK_BEGIN}old${THINK_END}answercontinued more`,
         'resume reasoning continuation round-trip',
     )
-    return partialMessageTestCount + partialArgumentsCases.length + 3
+    return partialMessageTestCount + partialArgumentsCases.length + 4
 }

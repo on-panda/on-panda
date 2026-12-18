@@ -1005,18 +1005,25 @@ ${addedFiles.map(({ key, handleOrEntry, writePermission }) => {
     watch(pandaState.dialogCache,
         function watchPandaStateDialogCache(newValue, oldValue) {
             function loadMessagesToCurrentDialogUi(newMessages) {
-                if (newMessages[newMessages.length - 1].role == "assistant") {
-                    var lastMessage = newMessages[newMessages.length - 1]
-                    var isEqual = deepEqual(finalMessage.value, lastMessage)
-                    if (!isEqual) {
+                const lastMessage = newMessages.at(-1)
+                if (lastMessage.role === "assistant") {
+                    // Parsed tool call IDs depend on the preceding messages.
+                    messages.value = newMessages.slice(0, -1)
+                    if (!deepEqual(finalMessage.value, lastMessage)) {
                         generationResponseTemplate.value = viewResponseTemplate.value
-                        tokens.value = buildViewTokens({ message: lastMessage, responseTemplate: generationResponseTemplate.value })
+                        // Replay structured deltas to preserve tool call IDs. Kimi K2 expects one call per delta.
+                        const { finish_reason, tool_calls, ...delta } = deepCopy(lastMessage)
+                        const newTokens = [{ tokenIndex: 0, delta }]
+                        for (const toolCall of tool_calls || []) {
+                            newTokens.push({ tokenIndex: newTokens.length, delta: { tool_calls: [toolCall] } })
+                        }
+                        newTokens.at(-1).finish_reason = finish_reason
+                        tokens.value = newTokens
                     }
-                    newMessages = newMessages.slice(0, newMessages.length - 1)
                 } else {
+                    messages.value = newMessages
                     tokens.value = []
                 }
-                messages.value = newMessages
             }
 
             if (newValue.messages) {

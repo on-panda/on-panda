@@ -1,3 +1,36 @@
+export function parameterValueToJsonText({ value, schema } = {}) {
+    const types = schema?.type ?? 'string'
+    let parsedValue
+    // XML has no type tags, so the first matching schema type wins, including string.
+    for (const type of Array.isArray(types) ? types : [types]) {
+        if (type === 'string') {
+            break
+        }
+        if (type === 'boolean' && ['True', 'true', 'False', 'false'].includes(value)) {
+            return value.toLowerCase()
+        }
+        if (type === 'null' && (value === 'None' || value === 'null')) {
+            return 'null'
+        }
+        if (parsedValue === undefined) {
+            try {
+                parsedValue = JSON.parse(value)
+            } catch {
+                parsedValue = value
+            }
+        }
+        if (
+            (type === 'number' && Number.isFinite(parsedValue)) ||
+            (type === 'integer' && Number.isInteger(parsedValue)) ||
+            (type === 'array' && Array.isArray(parsedValue)) ||
+            (type === 'object' && parsedValue !== null && typeof parsedValue === 'object' && !Array.isArray(parsedValue))
+        ) {
+            return value
+        }
+    }
+    return JSON.stringify(value)
+}
+
 export function normalizeMessageToolCalls({ message, messages = [] } = {}) {
     if (!message.tool_calls?.length || (
         message.tool_calls.length === 1 && !Object.keys(message.tool_calls[0]).length

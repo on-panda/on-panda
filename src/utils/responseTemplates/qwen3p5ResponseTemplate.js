@@ -1,7 +1,7 @@
 import { tokenToDisplayString } from '../chatUtils.js'
 import { deepCopy } from '../commonUtils.js'
 import { parsePartialJsonObject } from '../partialJsonUtils.js'
-import { normalizeMessageToolCalls } from './responseTemplateUtils.js'
+import { normalizeMessageToolCalls, parameterValueToJsonText } from './responseTemplateUtils.js'
 import { testPartialResponseTemplateRoundTrips } from './responseTemplateTestUtils.js'
 
 const specialMarker = (name) => ['<|', name, '|>'].join('')
@@ -52,55 +52,6 @@ function argumentValueToText(value) {
         return stringifyJsonForTemplate(value)
     }
     return String(value)
-}
-
-function parameterValueToJsonText({ value, schema } = {}) {
-    const stringValue = JSON.stringify(value)
-    if (!schema) {
-        return stringValue
-    }
-    const schemaTypes = Array.isArray(schema.type) ? schema.type : [schema.type]
-    if (schemaTypes.length !== 1 || typeof schemaTypes[0] !== 'string') {
-        return stringValue
-    }
-    const schemaType = schemaTypes[0]
-    if (schemaType === 'string') {
-        return stringValue
-    }
-    if (schemaType === 'boolean') {
-        if (value === 'True' || value === 'true') {
-            return 'true'
-        }
-        if (value === 'False' || value === 'false') {
-            return 'false'
-        }
-        return stringValue
-    }
-    if (schemaType === 'null') {
-        return value === 'None' || value === 'null' ? 'null' : stringValue
-    }
-
-    var parsedValue
-    try {
-        parsedValue = JSON.parse(value)
-    } catch {
-        return stringValue
-    }
-    if (schemaType === 'number') {
-        return typeof parsedValue === 'number' && Number.isFinite(parsedValue) ? value : stringValue
-    }
-    if (schemaType === 'integer') {
-        return typeof parsedValue === 'number' && Number.isInteger(parsedValue) ? value : stringValue
-    }
-    if (schemaType === 'array') {
-        return Array.isArray(parsedValue) ? value : stringValue
-    }
-    if (schemaType === 'object') {
-        return parsedValue && typeof parsedValue === 'object' && !Array.isArray(parsedValue)
-            ? value
-            : stringValue
-    }
-    return stringValue
 }
 
 function buildArgumentsPrefix({ parameters, functionClosed, parametersSchema } = {}) {
@@ -270,6 +221,18 @@ function parseToolCalls(toolCallsText, tools = []) {
     return toolCalls
 }
 
+function trimChannelNewlines(message) {
+    if (message.reasoning && message.content) {
+        message.content = message.content.replace(/^\n+/, '')
+    }
+    if (message.reasoning && (message.content || message.tool_calls?.length)) {
+        message.reasoning = message.reasoning.replace(/\n+$/, '')
+    }
+    if (message.tool_calls?.length && message.content) {
+        message.content = message.content.replace(/\n+$/, '')
+    }
+}
+
 function parseQwenResponseText(text, tools = [], reasoningContentSeparator = '\n\n') {
     const message = { role: 'assistant' }
     var remainingText = text
@@ -297,7 +260,7 @@ function parseQwenResponseText(text, tools = [], reasoningContentSeparator = '\n
             const reasoning = stripRepeatedThinkBegin(remainingText.slice(
                 reasoningStart,
                 implicitReasoningEnd === -1 ? remainingText.length : implicitReasoningEnd,
-            )).replace(/\n+$/, '')
+            ))
             if (reasoning) {
                 message.reasoning = reasoning
             }
@@ -308,6 +271,7 @@ function parseQwenResponseText(text, tools = [], reasoningContentSeparator = '\n
             reasoningClosed = true
         } else {
             let reasoning = stripRepeatedThinkBegin(remainingText.slice(reasoningStart, reasoningEnd))
+            // apply() inserts one newline before THINK_END, even without a response body.
             if (reasoning.endsWith('\n')) {
                 reasoning = reasoning.slice(0, -1)
             }
@@ -327,10 +291,11 @@ function parseQwenResponseText(text, tools = [], reasoningContentSeparator = '\n
         message.content = remainingText
     } else {
         const toolCalls = parseToolCalls(remainingText.slice(toolCallBegin), tools)
-        message.content = remainingText.slice(0, toolCallBegin).replace(/\n+$/, '')
+        message.content = remainingText.slice(0, toolCallBegin)
         message.tool_calls = toolCalls.length ? toolCalls : [{}]
     }
 
+    trimChannelNewlines(message)
     if (hasImEnd) {
         const hasToolCall = message.tool_calls?.length &&
             !(message.tool_calls.length === 1 && !Object.keys(message.tool_calls[0]).length)
@@ -552,15 +517,6 @@ function parseStructuredTokens({
         return delta
     }, {})
 
-    if (message.reasoning) {
-        message.reasoning = message.reasoning.replace(/\n+$/, '')
-        if (message.content) {
-            message.content = message.content.replace(/^\n+/, '')
-        }
-    }
-    if (message.tool_calls?.length && message.content) {
-        message.content = message.content.replace(/\n+$/, '')
-    }
     if (toolCallContinuationText && parsedTextContent) {
         const parsedContinuation = parseQwenResponseText(
             parsedTextContent + toolCallContinuationText,
@@ -763,23 +719,17 @@ export class Qwen3p5ResponseTemplate {
             return {}
         }
         if (typeof tokens !== 'string' && hasStructuredDelta(tokens)) {
-            const structuredToolCallsFollowText = hasTextToolCallBoundary(tokens)
-            return normalizeMessageToolCalls({
-                message: normalizePlainTextInStructuredMessage(
-                    {
-                        message: parseStructuredTokens({
-                            tokens,
-                            tools,
-                            reasoningContentSeparator: this.reasoningContentSeparator,
-                            structuredToolCallsFollowText,
-                        }),
-                        tools,
-                        reasoningContentSeparator: this.reasoningContentSeparator,
-                        structuredToolCallsFollowText,
-                    },
-                ),
-                messages,
+            const options = {
+                tools,
+                reasoningContentSeparator: this.reasoningContentSeparator,
+                structuredToolCallsFollowText: hasTextToolCallBoundary(tokens),
+            }
+            const message = normalizePlainTextInStructuredMessage({
+                message: parseStructuredTokens({ tokens, ...options }),
+                ...options,
             })
+            trimChannelNewlines(message)
+            return normalizeMessageToolCalls({ message, messages })
         }
         const responseText = tokensToResponseText(tokens)
         if (!responseText) {
@@ -812,6 +762,9 @@ export function testQwen3p5ResponseTemplate() {
                     path: { type: 'string' },
                     text: { type: 'string' },
                     limit: { type: 'integer' },
+                    timeout: { type: ['integer', 'null'] },
+                    count: { type: ['integer', 'string'] },
+                    code: { type: ['string', 'integer'] },
                     flag: { type: 'boolean' },
                     list: { type: 'array' },
                     obj: { type: 'object' },
@@ -860,6 +813,10 @@ export function testQwen3p5ResponseTemplate() {
         ['{"text": "line1\\n', `${PARAMETER_BEGIN}text>\nline1\n`, '{"text": "line1\\n'],
         ['{"text": "a\\\\', `${PARAMETER_BEGIN}text>\na\\`, '{"text": "a\\\\'],
         ['{"limit": 10}', `${PARAMETER_BEGIN}limit>\n10\n${PARAMETER_END}\n${FUNCTION_END}`, '{"limit": 10}'],
+        ['{"timeout": 10}', `${PARAMETER_BEGIN}timeout>\n10\n${PARAMETER_END}\n${FUNCTION_END}`, '{"timeout": 10}'],
+        ['{"timeout": null}', `${PARAMETER_BEGIN}timeout>\nNone\n${PARAMETER_END}\n${FUNCTION_END}`, '{"timeout": null}'],
+        ['{"count": 10}', `${PARAMETER_BEGIN}count>\n10\n${PARAMETER_END}\n${FUNCTION_END}`, '{"count": 10}'],
+        ['{"code": "10"}', `${PARAMETER_BEGIN}code>\n10\n${PARAMETER_END}\n${FUNCTION_END}`, '{"code": "10"}'],
         ['{}', FUNCTION_END, '{}'],
         // Arguments that are not a JSON object prefix stay verbatim in the function body.
         ['{"text": "raw\nnewline', '{"text": "raw\nnewline', '{"text": "raw\nnewline'],
@@ -885,6 +842,19 @@ export function testQwen3p5ResponseTemplate() {
     assertEqual(openNameMessage.tool_calls[0].function.name, 'read_fi', 'open function name')
     assertEqual(openNameMessage.tool_calls[0].function.arguments, undefined, 'open function name arguments')
     assertEqual(template.apply(openNameMessage).templatedPrompt, openNameText, 're-apply open function name')
+
+    const reasoningNewlineCases = [
+        [{ content: '' }, `${THINK_BEGIN}\nthinking\n\n`],
+        [{ content: '\nanswer' }, `${THINK_BEGIN}\nthinking\n${THINK_END}\n\nanswer`],
+        [{ tool_calls: openNameMessage.tool_calls }, `${THINK_BEGIN}\nthinking\n${THINK_END}\n\n${openNameText}`],
+    ]
+    for (const [fields, expected] of reasoningNewlineCases) {
+        const delta = { role: 'assistant', reasoning: 'thinking\n\n', ...fields }
+        for (const tokens of [template.apply(delta).templatedPrompt, [{ delta, finish_reason: 'length' }]]) {
+            const parsed = template.parse({ tokens })
+            assertEqual(template.apply(parsed).templatedPrompt, expected, `reasoning newlines ${JSON.stringify(tokens)}`)
+        }
+    }
 
     const emptyToolCallsMessage = { role: 'assistant', content: 'answer', tool_calls: [] }
     assertEqual(template.apply(emptyToolCallsMessage).templatedPrompt, 'answer', 'empty tool calls channel')
@@ -1032,5 +1002,5 @@ export function testQwen3p5ResponseTemplate() {
     assertEqual(Qwen3p5ResponseTemplate.match({
         responseTemplateConfig: { name_or_path: 'Qwen/Qwen3.8-2.4T-A95B' },
     }), true, 'Qwen3.8 template match')
-    return partialMessageTestCount + partialArgumentsCases.length + 10
+    return partialMessageTestCount + partialArgumentsCases.length + reasoningNewlineCases.length * 2 + 10
 }

@@ -183,14 +183,13 @@ async function* openaiResponsesStreamToChatCompletionsStream(stream, { requestBo
             }
             // Fingerprint the message exactly as onPanda parses it (some templates read finish_reason), to detect later edits.
             const message = buildResponseTemplate({ apiConfig }).parse({
-                tokens: [...choices, { delta: { content: '' }, finish_reason }],
+                tokens: [...choices, { delta: {}, finish_reason }],
                 messages: requestBody.messages,
                 tools: requestBody.tools,
             })
             let toolCallIndex = 0
             yield createChunk({
                 delta: {
-                    content: '',
                     sidecar: {
                         openai_responses: {
                             // Item ids are dropped: with store: false they cannot be resolved by the server.
