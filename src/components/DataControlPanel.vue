@@ -188,10 +188,7 @@ async function uploadFile({ directory = false } = {}) {
     fileInput.click()
 }
 
-function isPandaJsonFile(file) {
-    const name = file.name
-    return name.includes('.panda') && name.endsWith('.json')
-}
+const dataFileNamePattern = /\.(?:panda|chat)[^.]*\.json$/
 
 function loadPandaJsonFile(file) {
     return new Promise(resolve => {
@@ -205,7 +202,7 @@ function loadPandaJsonFile(file) {
                 ElMessage.success('JSON file uploaded successfully.');
                 jumpToLatestUserIfNeeded()
             } catch (error) {
-                ElMessage.error(`Invalid panda JSON file: ${error.message}`);
+                ElMessage.error(`Failed to load ${file.name}: ${error.message}`);
                 console.error(error);
             }
             resolve()
@@ -273,7 +270,7 @@ async function handleDropFiles(event) {
 }
 
 async function handleLocalFiles(files) {
-    if (files.length === 1 && files[0].isFile && isPandaJsonFile(files[0].handleOrEntry)) {
+    if (files.length === 1 && files[0].isFile && dataFileNamePattern.test(files[0].handleOrEntry.name)) {
         await loadPandaJsonFile(await getFileFromHandleOrEntry(files[0].handleOrEntry))
         return
     }

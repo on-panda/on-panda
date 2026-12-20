@@ -9,6 +9,7 @@ import JSON5 from 'json5'
 const packageDir = fileURLToPath(new URL('..', import.meta.url))
 const defaultRootUrl = '/on-panda-annotate/'
 const maxRequestBodyBytes = 1024 * 1024 * 1024
+const pandaJsonFilePattern = /\.panda[^.]*\.json$/
 
 function parseArgs(args) {
   const options = {
@@ -88,7 +89,7 @@ function pathForId(rootDir, id) {
     throw new Error('Invalid panda json id')
   }
   const normalizedId = id.replaceAll('\\', '/')
-  if (!/\.panda.*\.json$/.test(path.posix.basename(normalizedId))) {
+  if (!pandaJsonFilePattern.test(path.posix.basename(normalizedId))) {
     throw new Error('Invalid panda json id')
   }
   const filePath = path.resolve(rootDir, normalizedId)
@@ -144,7 +145,7 @@ async function collectJsonFiles(rootDir, currentDir = rootDir, result = []) {
     const entryPath = path.join(currentDir, entry.name)
     if (entry.isDirectory()) {
       await collectJsonFiles(rootDir, entryPath, result)
-    } else if (entry.isFile() && /\.panda.*\.json$/.test(entry.name)) {
+    } else if (entry.isFile() && pandaJsonFilePattern.test(entry.name)) {
       result.push({ id: toId(rootDir, entryPath) })
     }
   }
