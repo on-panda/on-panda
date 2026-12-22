@@ -587,8 +587,11 @@ ${addedFiles.map(({ key, handleOrEntry, writePermission }) => {
         // Run tool-call and generation rounds until the assistant stops or needs manual approval.
         startAgenticLoop = async ({ autoApproveRunNum = 0, defaultFinishReason = null } = {}) => {
             await toolManageState.buildRequestTools()
+            let lastMessage = messagesComputed.value.at(-1)
+            if (!lastMessage) {
+                return
+            }
             toolCallState.setAutoApproveLoop(autoApproveRunNum)
-            let lastMessage = messagesComputed.value[messagesComputed.value.length - 1]
             let finishReason = getFinalMessageFinishReason(lastMessage, defaultFinishReason)
             let loopIdx = 0
             while (true) {
@@ -1006,7 +1009,7 @@ ${addedFiles.map(({ key, handleOrEntry, writePermission }) => {
         function watchPandaStateDialogCache(newValue, oldValue) {
             function loadMessagesToCurrentDialogUi(newMessages) {
                 const lastMessage = newMessages.at(-1)
-                if (lastMessage.role === "assistant") {
+                if (lastMessage?.role === "assistant") {
                     // Parsed tool call IDs depend on the preceding messages.
                     messages.value = newMessages.slice(0, -1)
                     if (!deepEqual(finalMessage.value, lastMessage)) {

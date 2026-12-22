@@ -427,12 +427,12 @@ export class PandaState {
         return dumped
     }
     asPandaTree = (obj) => {
-        const isPandaTree = obj.dialogs && Object.keys(obj.dialogs).length && obj.dialogs[Object.keys(obj.dialogs)[0]]?.messages?.length
+        const isPandaTree = obj.dialogs && Array.isArray(Object.values(obj.dialogs)[0]?.messages)
         if (isPandaTree) {
             return obj
         }
 
-        const isChatCompletionsRequest = obj.messages && obj.messages.length && obj.messages[0].role
+        const isChatCompletionsRequest = Array.isArray(obj.messages) && (!obj.messages.length || obj.messages[0].role)
         if (isChatCompletionsRequest) {
             const dialog = {
                 messages: obj.messages.map(message => ({ ...message })),
@@ -448,11 +448,10 @@ export class PandaState {
             }
         }
 
-        const isMessagesList = obj.length && obj[0].length && obj[0][0].role
-        if (isMessagesList) {
+        if (Array.isArray(obj[0])) {
             obj = obj[0]
         }
-        const isMessages = obj.length && obj[0].role
+        const isMessages = Array.isArray(obj) && (!obj.length || obj[0].role)
 
 
         if (isMessages) {

@@ -49,6 +49,7 @@ import { useGlobalStore } from './stores/globalStore.js'
 import { defaultMessages } from './stores/responseState.js'
 import { defaultApiConfig } from './stores/controlParameterState.js'
 import { DialogWithControlStateClosure } from './stores/dialogWithControlState.js'
+import { browserAgentToolConfigs } from './stores/toolState.js'
 
 import MarkdownRender from './components/widgets/MarkdownRender.vue'
 import OnPandaHeader from './components/OnPandaHeader.vue'
@@ -180,7 +181,7 @@ onMounted(async () => {
     console.error('Failed to load custom.js:', error)
   }
 
-  var exampleName = new URLSearchParams(window.location.search).get('example')
+  const example = new URLSearchParams(window.location.search).get('example')
   var onMountedRun = () => { }
 
   // Startup priority: duplicate window > URL example > debug > default.
@@ -196,17 +197,27 @@ onMounted(async () => {
       modelName.value = modelNameTagsComputed.value['on-panda'] || 'on-panda'
       onMountedRun = operationCenter.generateNew
     }
-    if (exampleName !== null) {
-      exampleName = { 'browser-agent': '🤖 browser-agent', pet: '🐱 pet' }[exampleName] || exampleName
+    if (example !== null) {
+      const exampleName = example === 'pet' ? '🐱 pet' : example
       const { exampleNameToFunc } = onPandaExamplesRef.value
-      if (!Object.hasOwn(exampleNameToFunc, exampleName)) {
+      const modelNameForDuplicateWindow = localStorage.getItem('modelNameForDuplicateWindow')
+      if (exampleName.includes('browser-agent')) {
+        // browser-agent mode for convenient use by `/?example=browser-agent` URL
+        onMountedRun = function startBrowserAgent() {
+          if (!modelNameForDuplicateWindow) {
+            modelName.value = modelNameTagsComputed.value['browser-agent-tag'] || 'browser-agent-tag'
+          }
+          operationCenter.loadMessages([], browserAgentToolConfigs)
+        }
+      } else if (Object.hasOwn(exampleNameToFunc, exampleName)) {
+        onMountedRun = exampleNameToFunc[exampleName]
+      } else {
         throw new Error(`Unknown example: ${JSON.stringify(exampleName)}`)
       }
-      if (localStorage.getItem('modelNameForDuplicateWindow')) {  // opened by Ctrl/Cmd/middle click on an example tag
-        modelName.value = localStorage.getItem('modelNameForDuplicateWindow')
+      if (modelNameForDuplicateWindow) {  // opened by Ctrl/Cmd/middle click on an example tag
+        modelName.value = modelNameForDuplicateWindow
         localStorage.removeItem('modelNameForDuplicateWindow')
       }
-      onMountedRun = exampleNameToFunc[exampleName]
       dialogDividerRef.value.scrollIntoView()
     } else if (globalStore.debug) {
       onMountedRun = globalStore.debugRun || defaultDebugRun

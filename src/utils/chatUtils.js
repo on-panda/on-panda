@@ -14,7 +14,7 @@ export {
 } from './messageTextCodec.js'
 
 export function isFinalRoleModelRole(messages, modelRoles = ['assistant',]) {
-    return modelRoles.includes(messages[messages.length - 1].role)
+    return modelRoles.includes(messages.at(-1)?.role)
 }
 
 export function getFinishReason(message, defaultFinishReason = null) {
